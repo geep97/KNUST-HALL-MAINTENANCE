@@ -150,6 +150,30 @@
 
                             </li>
 
+                            <li class="nav-item">
+
+                                <a class="nav-link @(currentController == "Insights" ? "active" : "")"
+                                   asp-controller="Insights"
+                                   asp-action="Index">
+
+                                    Insights
+
+                                </a>
+
+                            </li>
+
+                            <li class="nav-item">
+
+                                <a class="nav-link @(currentController == "QrCodes" ? "active" : "")"
+                                   asp-controller="QrCodes"
+                                   asp-action="Index">
+
+                                    QR Codes
+
+                                </a>
+
+                            </li>
+
                         </ul>
 
                     }
@@ -271,6 +295,14 @@
                         </span>
 
 
+
+                        <a asp-controller="Account"
+                           asp-action="ChangePassword"
+                           class="btn btn-sm btn-light-outline">
+
+                            Change password
+
+                        </a>
 
                         <!-- LOGOUT -->
 

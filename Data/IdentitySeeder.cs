@@ -7,7 +7,8 @@ public static class IdentitySeeder
 {
     public static async Task SeedAsync(
         RoleManager<IdentityRole<int>> roleManager,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        string? adminPassword = null)
     {
         var roles = new[]
         {
@@ -44,7 +45,11 @@ public static class IdentitySeeder
             var result =
                 await userManager.CreateAsync(
                     admin,
-                    "Admin123!"
+                    // Set Seed:AdminPassword (user secrets / environment)
+                    // for any real deployment.
+                    string.IsNullOrWhiteSpace(adminPassword)
+                        ? "Admin123!"
+                        : adminPassword
                 );
 
             if (!result.Succeeded)

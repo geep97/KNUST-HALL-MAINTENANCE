@@ -1,0 +1,222 @@
+@model List<ReportLocation>
+
+@{
+    ViewData["Title"] = "QR Codes";
+
+    var hall = (string)ViewBag.Hall;
+    var halls = (IReadOnlyList<string>)ViewBag.Halls;
+    var baseUrl = (string)ViewBag.BaseUrl;
+    var pendingNames = TempData["Names"] as string;
+}
+
+<div class="page-header">
+
+    <div class="eyebrow">
+        Administration
+    </div>
+
+    <h2>
+        Room QR Codes
+    </h2>
+
+    <p>
+        Print a QR code for each room and shared space. Students scan it to
+        report a problem with the hall and location already filled in.
+    </p>
+
+</div>
+
+<form method="get" asp-action="Index" class="d-flex gap-2 align-items-center flex-wrap mb-4">
+
+    <label for="hallFilter" class="form-label mb-0 fw-semibold">Hall</label>
+
+    <select id="hallFilter" name="hall" class="form-select w-auto" onchange="this.form.submit()">
+        @foreach (var h in halls)
+        {
+            <option value="@h" selected="@(h == hall)">@h</option>
+        }
+    </select>
+
+    <noscript><button type="submit" class="btn btn-outline-secondary">Show</button></noscript>
+
+</form>
+
+<div class="row g-4">
+
+    <div class="col-lg-4">
+
+        <div class="card-soft p-4">
+
+            <div class="section-title mb-1">
+                Add locations
+            </div>
+
+            <p class="small text-muted mb-3">
+                One per line. Use a range like <code>A01-A39</code> for a
+                block of rooms.
+            </p>
+
+            <form asp-action="Add" method="post">
+
+                @Html.AntiForgeryToken()
+
+                <input type="hidden" name="hall" value="@hall" />
+
+                <textarea name="names"
+                          class="form-control mb-3"
+                          rows="7"
+                          placeholder="A01-A39&#10;B01-B39&#10;Block A Washroom&#10;Ground Floor Kitchen">@pendingNames</textarea>
+
+                <button type="submit" class="btn btn-knust w-100">
+                    Add to @hall
+                </button>
+
+            </form>
+
+        </div>
+
+        @if (baseUrl.Contains("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            <div class="alert alert-warning small mt-3 mb-0">
+                <strong>Codes currently point to @baseUrl.</strong>
+                Phones can't open that address. Before printing for real, set
+                <code>App:PublicBaseUrl</code> to the portal's public address.
+            </div>
+        }
+
+    </div>
+
+    <div class="col-lg-8">
+
+        <div class="card-soft table-shell">
+
+            <form asp-action="Print" method="get" target="_blank" id="printForm">
+
+                <input type="hidden" name="hall" value="@hall" />
+
+                <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3">
+
+                    <div>
+                        <div class="section-title mb-1">
+                            @hall
+                        </div>
+                        <div class="small text-muted">
+                            @Model.Count location(s) with a QR code
+                        </div>
+                    </div>
+
+                    @if (Model.Any())
+                    {
+                        <button type="submit" class="btn btn-knust" id="printButton">
+                            Print all
+                        </button>
+                    }
+
+                </div>
+
+                @if (!Model.Any())
+                {
+                    <div class="p-4 text-muted">
+                        No QR codes for this hall yet. Add rooms on the left.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th style="width:2.5rem">
+                                        <input type="checkbox"
+                                               class="form-check-input"
+                                               id="selectAll"
+                                               aria-label="Select all locations" />
+                                    </th>
+                                    <th>Location</th>
+                                    <th>Code</th>
+                                    <th class="text-end">Remove</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var location in Model)
+                                {
+                                    <tr>
+                                        <td>
+                                            <input type="checkbox"
+                                                   class="form-check-input location-check"
+                                                   name="ids"
+                                                   value="@location.Id"
+                                                   aria-label="Select @location.Name" />
+                                        </td>
+                                        <td class="fw-semibold">
+                                            @LocationHelper.Display(location.Name)
+                                        </td>
+                                        <td>
+                                            <a href="@baseUrl/r/@location.Code" class="font-monospace small">
+                                                @location.Code
+                                            </a>
+                                        </td>
+                                        <td class="text-end">
+                                            <button type="submit"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    form="delete-@location.Id">
+                                                Remove
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+            </form>
+
+            @* Delete forms live outside the print form; buttons point at them with form="..." *@
+            @foreach (var location in Model)
+            {
+                <form id="delete-@location.Id"
+                      asp-action="Delete"
+                      method="post"
+                      class="d-none"
+                      onsubmit="return confirm('Remove this QR code? Printed copies will stop working.');">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@location.Id" />
+                    <input type="hidden" name="hall" value="@hall" />
+                </form>
+            }
+
+        </div>
+
+    </div>
+
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            const all = document.getElementById("selectAll");
+            const button = document.getElementById("printButton");
+            const checks = Array.from(document.querySelectorAll(".location-check"));
+
+            if (!button) return;
+
+            function sync() {
+                const n = checks.filter(c => c.checked).length;
+                button.textContent = n === 0 ? "Print all" : `Print ${n} selected`;
+                if (all) all.checked = n > 0 && n === checks.length;
+            }
+
+            checks.forEach(c => c.addEventListener("change", sync));
+
+            if (all) {
+                all.addEventListener("change", () => {
+                    checks.forEach(c => c.checked = all.checked);
+                    sync();
+                });
+            }
+
+            sync();
+        })();
+    </script>
+}

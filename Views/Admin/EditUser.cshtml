@@ -43,6 +43,9 @@
                 <input asp-for="Id"
                        type="hidden" />
 
+                <div asp-validation-summary="ModelOnly"
+                     class="text-danger small mb-3"></div>
+
 
                 <!-- NAME -->
 
@@ -211,6 +214,9 @@
                            class="form-check-label">
                         Account is active
                     </label>
+
+                    <span asp-validation-for="IsActive"
+                          class="text-danger small d-block"></span>
 
                 </div>
 

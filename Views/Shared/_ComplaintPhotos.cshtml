@@ -1,0 +1,95 @@
+@model Complaint
+
+@*
+    Shows the student's report photos and, once the technician has uploaded
+    proof of repair, the two sets side by side as "Before" and "After".
+*@
+
+@{
+    var reportPhotos = Model.Photos
+        .Where(p => p.Kind == PhotoKind.Report)
+        .OrderBy(p => p.UploadedAt)
+        .ToList();
+
+    var completionPhotos = Model.Photos
+        .Where(p => p.Kind == PhotoKind.Completion)
+        .OrderByDescending(p => p.UploadedAt)
+        .ToList();
+
+    // Complaints from before multi-photo support only have PhotoPath.
+    if (!reportPhotos.Any() && !string.IsNullOrEmpty(Model.PhotoPath))
+    {
+        reportPhotos.Add(new ComplaintPhoto { PhotoPath = Model.PhotoPath });
+    }
+
+    var hasAfter = completionPhotos.Any();
+}
+
+@if (hasAfter)
+{
+    <div class="detail-label mt-4">
+        Before and after repair
+    </div>
+
+    <div class="row g-3 before-after">
+
+        <div class="col-sm-6">
+            <div class="before-after-tag">Before</div>
+
+            @if (reportPhotos.Any())
+            {
+                foreach (var photo in reportPhotos)
+                {
+                    <a href="@photo.PhotoPath" target="_blank" rel="noopener noreferrer" class="d-block mb-2">
+                        <img src="@photo.PhotoPath"
+                             class="img-fluid rounded border w-100 photo-tile"
+                             alt="Photo of the problem when it was reported" />
+                    </a>
+                }
+            }
+            else
+            {
+                <div class="photo-placeholder">
+                    No photo was attached when this was reported.
+                </div>
+            }
+        </div>
+
+        <div class="col-sm-6">
+            <div class="before-after-tag before-after-tag-after">After</div>
+
+            @foreach (var photo in completionPhotos)
+            {
+                <a href="@photo.PhotoPath" target="_blank" rel="noopener noreferrer" class="d-block mb-2">
+                    <img src="@photo.PhotoPath"
+                         class="img-fluid rounded border w-100 photo-tile"
+                         alt="Photo taken by the technician after the repair" />
+                </a>
+
+                <div class="small text-muted mb-2">
+                    Uploaded @photo.UploadedAt.ToString("dd MMM yyyy, h:mm tt")
+                </div>
+            }
+        </div>
+
+    </div>
+}
+else if (reportPhotos.Any())
+{
+    <div class="detail-label mt-4">
+        Attached photos
+    </div>
+
+    <div class="row g-3">
+        @foreach (var photo in reportPhotos)
+        {
+            <div class="col-sm-6">
+                <a href="@photo.PhotoPath" target="_blank" rel="noopener noreferrer" class="d-block">
+                    <img src="@photo.PhotoPath"
+                         class="img-fluid rounded border w-100 photo-tile"
+                         alt="Maintenance issue photo" />
+                </a>
+            </div>
+        }
+    </div>
+}

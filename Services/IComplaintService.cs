@@ -33,7 +33,8 @@ public interface IComplaintService
         int complaintId,
         ComplaintStatus status,
         string? note,
-        int updatedById);
+        int updatedById,
+        IReadOnlyCollection<string>? completionPhotoPaths = null);
 
     Task<bool> ConfirmResolutionAsync(
         int complaintId,

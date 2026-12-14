@@ -11,25 +11,20 @@ namespace KnustHallMaintenance.Controllers;
 public class ComplaintsController : Controller
 {
     private readonly IComplaintService _service;
-    private readonly IWebHostEnvironment _env;
-
-    private static readonly string[] AllowedExtensions =
-    {
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".webp"
-    };
-
-    private const long MaxPhotoSize = 5 * 1024 * 1024;
-    private const int MaxPhotoCount = 5;
+    private readonly PhotoStorage _photos;
+    private readonly ReportLocationService _locations;
+    private readonly ILogger<ComplaintsController> _logger;
 
     public ComplaintsController(
         IComplaintService service,
-        IWebHostEnvironment env)
+        PhotoStorage photos,
+        ReportLocationService locations,
+        ILogger<ComplaintsController> logger)
     {
         _service = service;
-        _env = env;
+        _photos = photos;
+        _locations = locations;
+        _logger = logger;
     }
 
     private int CurrentUserId =>
@@ -51,14 +46,39 @@ public class ComplaintsController : Controller
         return View(complaints);
     }
 
-    [HttpGet]
-    public IActionResult Create()
+    /// <summary>
+    /// The URL printed in each QR code. Kept short so the code stays easy to
+    /// scan; a signed-out student is sent to log in and brought back here.
+    /// </summary>
+    [HttpGet("/r/{code}")]
+    public IActionResult FromQr(string code)
     {
-        var model = new ComplaintCreateViewModel
+        return RedirectToAction(
+            nameof(Create),
+            new { location = code });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Create(string? location)
+    {
+        var model = new ComplaintCreateViewModel();
+
+        if (!string.IsNullOrWhiteSpace(location))
         {
-            Hall = CurrentStudentHall,
-            RoomNumber = CurrentStudentRoom
-        };
+            var place = await _locations.FindByCodeAsync(location);
+
+            if (place == null)
+            {
+                TempData["Error"] =
+                    "That QR code is no longer in use. You can still report the issue for your own room below.";
+            }
+            else
+            {
+                model.LocationCode = place.Code;
+            }
+        }
+
+        await FillLocationAsync(model);
 
         return View(model);
     }
@@ -68,172 +88,85 @@ public class ComplaintsController : Controller
     public async Task<IActionResult> Create(
         ComplaintCreateViewModel model)
     {
-        var savedFiles = new List<string>();
+        if (!await FillLocationAsync(model))
+        {
+            ModelState.AddModelError(
+                string.Empty,
+                "That QR location is no longer in use. Please scan the code again or report for your own room.");
+        }
+
+        if (!Enum.IsDefined(model.Category))
+        {
+            ModelState.AddModelError(
+                nameof(model.Category),
+                "Please select a valid complaint category.");
+        }
+
+        var uploadedPhotos =
+            Request.HasFormContentType
+                ? Request.Form.Files
+                    .Where(f => string.Equals(
+                        f.Name,
+                        "Photos",
+                        StringComparison.OrdinalIgnoreCase))
+                    .ToList()
+                : new List<IFormFile>();
+
+        foreach (var error in await _photos.ValidateAsync(uploadedPhotos))
+        {
+            ModelState.AddModelError("Photos", error);
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        List<SavedPhoto> saved = new();
 
         try
         {
-            var hall = CurrentStudentHall;
-            var roomNumber = CurrentStudentRoom;
-
-            model.Hall = hall;
-            model.RoomNumber = roomNumber;
-
-            var uploadedPhotos = new List<IFormFile>();
-
-            if (Request.HasFormContentType)
-            {
-                var form = await Request.ReadFormAsync();
-
-                uploadedPhotos =
-                    form.Files
-                        .Where(f =>
-                            string.Equals(
-                                f.Name,
-                                "Photos",
-                                StringComparison.OrdinalIgnoreCase))
-                        .ToList();
-            }
-
-            if (uploadedPhotos.Count > MaxPhotoCount)
-            {
-                ModelState.AddModelError(
-                    "Photos",
-                    $"You can upload a maximum of {MaxPhotoCount} photos."
-                );
-            }
-
-            foreach (var photo in uploadedPhotos)
-            {
-                if (photo.Length <= 0)
-                {
-                    ModelState.AddModelError(
-                        "Photos",
-                        "One of the selected files is empty."
-                    );
-
-                    continue;
-                }
-
-                if (photo.Length > MaxPhotoSize)
-                {
-                    ModelState.AddModelError(
-                        "Photos",
-                        $"{photo.FileName} is larger than 5 MB."
-                    );
-
-                    continue;
-                }
-
-                var extension =
-                    Path.GetExtension(photo.FileName)
-                        .ToLowerInvariant();
-
-                if (!AllowedExtensions.Contains(extension))
-                {
-                    ModelState.AddModelError(
-                        "Photos",
-                        $"{photo.FileName} is not a supported image type."
-                    );
-                }
-            }
-
-            if (!ModelState.IsValid)
-            {
-                return View(model);
-            }
-
-            var uploadsDirectory =
-                Path.Combine(
-                    _env.WebRootPath,
-                    "uploads"
-                );
-
-            Directory.CreateDirectory(uploadsDirectory);
-
-            var photoPaths = new List<string>();
-
-            foreach (var photo in uploadedPhotos)
-            {
-                var extension =
-                    Path.GetExtension(photo.FileName)
-                        .ToLowerInvariant();
-
-                var fileName =
-                    $"{Guid.NewGuid():N}{extension}";
-
-                var filePath =
-                    Path.Combine(
-                        uploadsDirectory,
-                        fileName
-                    );
-
-                await using (
-                    var stream = new FileStream(
-                        filePath,
-                        FileMode.CreateNew,
-                        FileAccess.Write,
-                        FileShare.None))
-                {
-                    await photo.CopyToAsync(stream);
-                }
-
-                var photoPath =
-                    $"/uploads/{fileName}";
-
-                savedFiles.Add(filePath);
-                photoPaths.Add(photoPath);
-            }
+            saved = await _photos.SaveAsync(uploadedPhotos);
 
             var complaint = new Complaint
             {
                 StudentId = CurrentUserId,
                 Category = model.Category,
                 Description = model.Description,
-                Hall = hall,
-                RoomNumber = roomNumber,
-                PhotoPath = photoPaths.FirstOrDefault()
+                Hall = model.Hall!,
+                RoomNumber = model.RoomNumber!,
+                PhotoPath = saved.FirstOrDefault()?.WebPath
             };
 
-            foreach (var photoPath in photoPaths)
+            foreach (var photo in saved)
             {
-                complaint.Photos.Add(
-                    new ComplaintPhoto
-                    {
-                        PhotoPath = photoPath,
-                        UploadedAt = DateTime.Now
-                    }
-                );
+                complaint.Photos.Add(new ComplaintPhoto
+                {
+                    PhotoPath = photo.WebPath,
+                    Kind = PhotoKind.Report,
+                    UploadedAt = DateTime.Now
+                });
             }
 
             await _service.CreateAsync(complaint);
 
-            return RedirectToAction(
-                nameof(MyComplaints)
-            );
+            TempData["Success"] =
+                $"Your request for {model.Hall} · {model.RoomNumber} has been submitted.";
+
+            return RedirectToAction(nameof(MyComplaints));
         }
-        catch
+        catch (Exception ex)
         {
-            foreach (var filePath in savedFiles)
-            {
-                try
-                {
-                    if (System.IO.File.Exists(filePath))
-                    {
-                        System.IO.File.Delete(filePath);
-                    }
-                }
-                catch
-                {
-                }
-            }
+            _logger.LogError(
+                ex,
+                "Failed to submit complaint for student {StudentId}",
+                CurrentUserId);
+
+            _photos.Delete(saved);
 
             ModelState.AddModelError(
-                "",
-                "There was a problem submitting the request."
-            );
-
-            model.Hall = CurrentStudentHall;
-            model.RoomNumber = CurrentStudentRoom;
+                string.Empty,
+                "There was a problem submitting the request.");
 
             return View(model);
         }
@@ -260,6 +193,17 @@ public class ComplaintsController : Controller
         bool confirmed,
         string? note)
     {
+        if (note?.Length > 2000)
+        {
+            TempData["Error"] =
+                "Your note is too long. Please keep it under 2000 characters.";
+
+            return RedirectToAction(
+                nameof(Details),
+                new { id = complaintId }
+            );
+        }
+
         var success =
             await _service.ConfirmResolutionAsync(
                 complaintId,
@@ -280,5 +224,36 @@ public class ComplaintsController : Controller
             nameof(Details),
             new { id = complaintId }
         );
+    }
+
+    /// <summary>
+    /// Sets the hall and location from the scanned QR code, or from the
+    /// student's own room. Never trusts hall/room values posted by the browser.
+    /// Returns false when a posted QR code no longer exists.
+    /// </summary>
+    private async Task<bool> FillLocationAsync(
+        ComplaintCreateViewModel model)
+    {
+        if (!string.IsNullOrEmpty(model.LocationCode))
+        {
+            var place = await _locations.FindByCodeAsync(model.LocationCode);
+
+            if (place != null)
+            {
+                model.LocationCode = place.Code;
+                model.Hall = place.Hall;
+                model.RoomNumber = place.Name;
+                return true;
+            }
+
+            model.LocationCode = null;
+            model.Hall = CurrentStudentHall;
+            model.RoomNumber = CurrentStudentRoom;
+            return false;
+        }
+
+        model.Hall = CurrentStudentHall;
+        model.RoomNumber = CurrentStudentRoom;
+        return true;
     }
 }

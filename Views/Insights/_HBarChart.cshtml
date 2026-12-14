@@ -1,0 +1,62 @@
+@model List<ChartBar>
+
+@*
+    One-series horizontal bar chart. Every bar is labelled at its tip, has a
+    hover/focus tooltip, and the same numbers are in the table underneath.
+*@
+
+@{
+    var unit = ViewData["Unit"] as string ?? "requests";
+    var caption = ViewData["Caption"] as string ?? string.Empty;
+    var max = Math.Max(1, Model.Count == 0 ? 1 : Model.Max(b => b.Value));
+    var total = Model.Sum(b => b.Value);
+}
+
+<div role="list" aria-label="@caption">
+    @foreach (var bar in Model)
+    {
+        var pct = (double)bar.Value / max;
+        var share = total == 0 ? 0 : (double)bar.Value / total;
+
+        <div class="hbar-row"
+             role="listitem"
+             tabindex="0"
+             aria-label="@bar.Label: @bar.Value @unit"
+             data-tip-value="@bar.Value @unit"
+             data-tip-label="@bar.Label · @share.ToString("P0") of total">
+
+            <div class="hbar-label" title="@bar.Label">@bar.Label</div>
+
+            <div class="hbar-track">
+                <div class="hbar-bar"
+                     style="--pct:@pct.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)"></div>
+                <span class="hbar-value">@bar.Value</span>
+            </div>
+
+        </div>
+    }
+</div>
+
+<details class="viz-table-toggle">
+    <summary>View as table</summary>
+    <table class="table table-sm tabular mt-2 mb-0">
+        <caption class="visually-hidden">@caption</caption>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th class="text-end">Requests</th>
+                <th class="text-end">Share</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var bar in Model)
+            {
+                <tr>
+                    <td>@bar.Label</td>
+                    <td class="text-end">@bar.Value</td>
+                    <td class="text-end">@(total == 0 ? "–" : ((double)bar.Value / total).ToString("P0"))</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</details>

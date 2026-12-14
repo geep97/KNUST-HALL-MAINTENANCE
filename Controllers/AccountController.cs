@@ -2,6 +2,7 @@ using KnustHallMaintenance.Models;
 using KnustHallMaintenance.Models.ViewModels;
 using KnustHallMaintenance.Services;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -25,9 +26,12 @@ public class AccountController : Controller
     }
 
     [HttpGet]
-    public IActionResult Login()
+    public IActionResult Login(string? returnUrl)
     {
-        return View(new LoginViewModel());
+        return View(new LoginViewModel
+        {
+            ReturnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null
+        });
     }
 
     [HttpPost]
@@ -122,6 +126,12 @@ public class AccountController : Controller
                 studentPrincipal
             );
 
+            // e.g. a scanned QR code: go straight back to the report form.
+            if (Url.IsLocalUrl(model.ReturnUrl))
+            {
+                return LocalRedirect(model.ReturnUrl);
+            }
+
             return RedirectToAction(
                 "MyComplaints",
                 "Complaints"
@@ -142,25 +152,31 @@ public class AccountController : Controller
             return View(model);
         }
 
-        if (!user.IsActive)
-        {
-            model.ErrorMessage =
-                "This account has been deactivated. Please contact the administrator.";
-
-            return View(model);
-        }
-
+        // Check the password first (counting failures towards lockout) so the
+        // "deactivated" message is never shown to someone without the password.
         var result =
             await _signInManager
-                .PasswordSignInAsync(
+                .CheckPasswordSignInAsync(
                     user,
                     model.Password,
-                    isPersistent: false,
-                    lockoutOnFailure: false
+                    lockoutOnFailure: true
                 );
 
         if (result.Succeeded)
         {
+            if (!user.IsActive)
+            {
+                model.ErrorMessage =
+                    "This account has been deactivated. Please contact the administrator.";
+
+                return View(model);
+            }
+
+            await _signInManager.SignInAsync(
+                user,
+                isPersistent: false
+            );
+
             var roles =
                 await _userManager
                     .GetRolesAsync(user);
@@ -195,6 +211,93 @@ public class AccountController : Controller
             "Login",
             "Account"
         );
+    }
+
+    [HttpGet]
+    [Authorize]
+    public IActionResult ChangePassword()
+    {
+        return View(new ChangePasswordViewModel());
+    }
+
+    [HttpPost]
+    [Authorize]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangePassword(
+        ChangePasswordViewModel model)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        if (!int.TryParse(
+                User.FindFirstValue(ClaimTypes.NameIdentifier),
+                out var id))
+        {
+            return Challenge();
+        }
+
+        // Students and staff share id numbers but live in different tables,
+        // so branch on the role before looking anyone up.
+        if (User.IsInRole("Student"))
+        {
+            var changed =
+                await _studentService.ChangePasswordAsync(
+                    id,
+                    model.CurrentPassword,
+                    model.NewPassword);
+
+            if (!changed)
+            {
+                ModelState.AddModelError(
+                    nameof(model.CurrentPassword),
+                    "Your current password is incorrect.");
+
+                return View(model);
+            }
+        }
+        else
+        {
+            var user =
+                await _userManager.GetUserAsync(User);
+
+            if (user == null)
+            {
+                return Challenge();
+            }
+
+            var result =
+                await _userManager.ChangePasswordAsync(
+                    user,
+                    model.CurrentPassword,
+                    model.NewPassword);
+
+            if (!result.Succeeded)
+            {
+                foreach (var error in result.Errors)
+                {
+                    ModelState.AddModelError(
+                        error.Code == "PasswordMismatch"
+                            ? nameof(model.CurrentPassword)
+                            : string.Empty,
+                        error.Code == "PasswordMismatch"
+                            ? "Your current password is incorrect."
+                            : error.Description);
+                }
+
+                return View(model);
+            }
+
+            // Changing the password rotates the security stamp; re-issue this
+            // session's cookie so only *other* sessions are signed out.
+            await _signInManager.RefreshSignInAsync(user);
+        }
+
+        TempData["Success"] =
+            "Your password has been changed.";
+
+        return RedirectToAction(nameof(ChangePassword));
     }
 
     private IActionResult RedirectAfterLogin(

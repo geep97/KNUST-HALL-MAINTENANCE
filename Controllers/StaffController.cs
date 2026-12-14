@@ -12,15 +12,24 @@ public class StaffController : Controller
     private readonly IComplaintService _complaintService;
     private readonly IUserService _userService;
     private readonly ComplaintSlaService _slaService;
+    private readonly RepeatIssueService _repeatIssues;
+    private readonly PhotoStorage _photos;
+    private readonly ILogger<StaffController> _logger;
 
     public StaffController(
         IComplaintService complaintService,
         IUserService userService,
-        ComplaintSlaService slaService)
+        ComplaintSlaService slaService,
+        RepeatIssueService repeatIssues,
+        PhotoStorage photos,
+        ILogger<StaffController> logger)
     {
         _complaintService = complaintService;
         _userService = userService;
         _slaService = slaService;
+        _repeatIssues = repeatIssues;
+        _photos = photos;
+        _logger = logger;
     }
 
     private int CurrentUserId =>
@@ -36,6 +45,7 @@ public class StaffController : Controller
             User.IsInRole(nameof(UserRole.Maintenance));
 
         List<Complaint> complaints;
+        List<RepeatHotspot> hotspots;
 
         if (isMaintenance)
         {
@@ -44,6 +54,10 @@ public class StaffController : Controller
                     CurrentUserId,
                     status,
                     category);
+
+            hotspots =
+                await _repeatIssues.GetHotspotsAsync(
+                    User.FindFirstValue("Hall"));
         }
         else
         {
@@ -60,7 +74,17 @@ public class StaffController : Controller
                     hall,
                     status,
                     category);
+
+            hotspots =
+                await _repeatIssues.GetHotspotsAsync(hall);
         }
+
+        ViewBag.Hotspots = isMaintenance
+            ? new List<RepeatHotspot>()
+            : hotspots;
+
+        ViewBag.RepeatIds =
+            RepeatIssueService.MarkRepeats(complaints, hotspots);
 
         ViewBag.StatusFilter = status;
         ViewBag.CategoryFilter = category;
@@ -166,6 +190,9 @@ public class StaffController : Controller
             await _userService.GetMaintenanceStaffAsync(
                 complaint.Hall);
 
+        ViewBag.RelatedComplaints =
+            await _repeatIssues.GetRelatedAsync(complaint);
+
         return View(complaint);
     }
 
@@ -184,7 +211,14 @@ public class StaffController : Controller
 
         if (!assigned)
         {
-            return Forbid();
+            // Forbid() would bounce to the login page (AccessDeniedPath);
+            // explain on the request page instead.
+            TempData["Error"] =
+                "The request could not be assigned. Choose an active technician from this hall who isn't already assigned.";
+
+            return RedirectToAction(
+                nameof(Details),
+                new { id = complaintId });
         }
 
         TempData["Success"] =
@@ -201,23 +235,76 @@ public class StaffController : Controller
     public async Task<IActionResult> UpdateStatus(
         int complaintId,
         ComplaintStatus status,
-        string? note)
+        string? note,
+        List<IFormFile>? completionPhotos)
     {
-        if (status == ComplaintStatus.Submitted)
+        if (status == ComplaintStatus.Submitted ||
+            !Enum.IsDefined(status) ||
+            note?.Length > 2000)
         {
             return BadRequest();
         }
 
-        var updated =
-            await _complaintService.UpdateStatusAsync(
-                complaintId,
-                status,
-                note,
-                CurrentUserId);
+        completionPhotos ??= new List<IFormFile>();
+
+        IActionResult BackWithError(string message)
+        {
+            TempData["Error"] = message;
+
+            return RedirectToAction(
+                nameof(Details),
+                new { id = complaintId });
+        }
+
+        if (status == ComplaintStatus.Resolved &&
+            completionPhotos.Count == 0)
+        {
+            return BackWithError(
+                "Add at least one photo of the finished repair before marking the request resolved.");
+        }
+
+        var photoErrors =
+            await _photos.ValidateAsync(completionPhotos);
+
+        if (photoErrors.Count > 0)
+        {
+            return BackWithError(string.Join(" ", photoErrors));
+        }
+
+        List<SavedPhoto> saved = new();
+        bool updated;
+
+        try
+        {
+            saved = await _photos.SaveAsync(completionPhotos);
+
+            updated =
+                await _complaintService.UpdateStatusAsync(
+                    complaintId,
+                    status,
+                    note,
+                    CurrentUserId,
+                    saved.Select(p => p.WebPath).ToList());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Failed to update work order {ComplaintId}",
+                complaintId);
+
+            _photos.Delete(saved);
+
+            return BackWithError(
+                "There was a problem saving the update. Please try again.");
+        }
 
         if (!updated)
         {
-            return Forbid();
+            _photos.Delete(saved);
+
+            return BackWithError(
+                "This work order can't be updated. It may have been reassigned or already confirmed as fixed.");
         }
 
         TempData["Success"] =

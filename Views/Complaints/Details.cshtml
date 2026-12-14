@@ -17,7 +17,7 @@
         </h2>
 
         <p>
-            @Model.Hall · Room @Model.RoomNumber
+            @Model.Hall · @LocationHelper.Display(Model.RoomNumber)
         </p>
     </div>
 
@@ -55,52 +55,7 @@
                 @Model.Description
             </div>
 
-            @if (Model.Photos != null && Model.Photos.Any())
-            {
-                <div class="detail-label mt-4">
-                    Attached photos
-                </div>
-
-                <div class="row g-3">
-
-                    @foreach (var photo in Model.Photos.OrderBy(p => p.UploadedAt))
-                    {
-                        <div class="col-sm-6">
-
-                            <a href="@photo.PhotoPath"
-                               target="_blank"
-                               rel="noopener noreferrer"
-                               class="d-block">
-
-                                <img src="@photo.PhotoPath"
-                                     class="img-fluid rounded border w-100"
-                                     style="height:220px; object-fit:cover;"
-                                     alt="Maintenance issue photo" />
-
-                            </a>
-
-                        </div>
-                    }
-
-                </div>
-            }
-            else if (!string.IsNullOrEmpty(Model.PhotoPath))
-            {
-                <div class="detail-label mt-4">
-                    Attached photo
-                </div>
-
-                <a href="@Model.PhotoPath"
-                   target="_blank"
-                   rel="noopener noreferrer">
-
-                    <img src="@Model.PhotoPath"
-                         class="img-fluid rounded border mb-2"
-                         style="max-height:340px;"
-                         alt="Maintenance issue photo" />
-
-                </a>
-            }
+            <partial name="_ComplaintPhotos" model="Model" />
 
             <div class="row mt-3">
 
@@ -199,6 +154,7 @@
                         <textarea name="note"
                                   class="form-control mb-3"
                                   rows="3"
+                                  maxlength="2000"
                                   placeholder="Describe what is still wrong..."></textarea>
 
                         <button type="submit"
@@ -265,6 +221,10 @@
                         </div>
 
                         <div class="text-muted small mt-1">
+                            @if (u.IsFromStudent)
+                            {
+                                <text>You ·</text>
+                            }
                             @u.Timestamp.ToString("dd MMM yyyy, h:mm tt")
                         </div>
 

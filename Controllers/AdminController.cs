@@ -10,23 +10,18 @@ namespace KnustHallMaintenance.Controllers;
 public class AdminController : Controller
 {
     private readonly IUserService _userService;
+    private readonly IStudentService _studentService;
 
     public AdminController(
-        IUserService userService)
+        IUserService userService,
+        IStudentService studentService)
     {
         _userService = userService;
+        _studentService = studentService;
     }
 
-    private static readonly List<string> Halls =
-        new()
-        {
-            "Unity Hall",
-            "Independence Hall",
-            "Republic Hall",
-            "Queen Elizabeth II Hall",
-            "Africa Hall",
-            "University Hall"
-        };
+    private static List<string> Halls =>
+        KnustHalls.All.ToList();
 
     [HttpGet]
     public async Task<IActionResult> Index()
@@ -34,50 +29,20 @@ public class AdminController : Controller
         var users =
             await _userService.GetAllAsync();
 
+        // One query for every user's role instead of up to three per user.
+        var roles =
+            await _userService.GetPrimaryRolesAsync();
+
         var model =
-            new List<AdminUserViewModel>();
-
-        foreach (var user in users)
-        {
-            var role =
-                UserRole.HallStaff;
-
-            if (
-                await _userService.IsInRoleAsync(
-                    user,
-                    UserRole.Admin
-                )
-            )
-            {
-                role = UserRole.Admin;
-            }
-            else if (
-                await _userService.IsInRoleAsync(
-                    user,
-                    UserRole.Maintenance
-                )
-            )
-            {
-                role = UserRole.Maintenance;
-            }
-            else if (
-                await _userService.IsInRoleAsync(
-                    user,
-                    UserRole.HallStaff
-                )
-            )
-            {
-                role = UserRole.HallStaff;
-            }
-
-            model.Add(
-                new AdminUserViewModel
+            users
+                .Select(user => new AdminUserViewModel
                 {
                     User = user,
-                    Role = role
-                }
-            );
-        }
+                    Role = roles.TryGetValue(user.Id, out var role)
+                        ? role
+                        : UserRole.HallStaff
+                })
+                .ToList();
 
         return View(model);
     }
@@ -125,14 +90,28 @@ public class AdminController : Controller
             return View(model);
         }
 
-        await _userService.CreateAsync(
-            model.FullName.Trim(),
-            model.Email.Trim(),
-            model.Password,
-            model.Role,
-            model.Hall,
-            model.MaintenanceSpecialization
-        );
+        try
+        {
+            await _userService.CreateAsync(
+                model.FullName.Trim(),
+                model.Email.Trim(),
+                model.Password,
+                model.Role,
+                model.Hall,
+                model.MaintenanceSpecialization
+            );
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Identity rejected the account (e.g. weak password):
+            // show the reason on the form instead of a 500 page.
+            ModelState.AddModelError(
+                string.Empty,
+                ex.Message
+            );
+
+            return View(model);
+        }
 
         TempData["Success"] =
             $"{model.FullName}'s account was created successfully.";
@@ -212,6 +191,17 @@ public class AdminController : Controller
             );
         }
 
+        if (
+            existingUserIsAdmin &&
+            !model.IsActive
+        )
+        {
+            ModelState.AddModelError(
+                nameof(model.IsActive),
+                "Administrator accounts cannot be deactivated."
+            );
+        }
+
         ValidateUserFields(
             model.Role,
             model.Hall,
@@ -239,15 +229,26 @@ public class AdminController : Controller
             return View(model);
         }
 
-        await _userService.UpdateAsync(
-            model.Id,
-            model.FullName.Trim(),
-            model.Email.Trim(),
-            model.Role,
-            model.Hall,
-            model.MaintenanceSpecialization,
-            model.IsActive
-        );
+        var updated =
+            await _userService.UpdateAsync(
+                model.Id,
+                model.FullName.Trim(),
+                model.Email.Trim(),
+                model.Role,
+                model.Hall,
+                model.MaintenanceSpecialization,
+                model.IsActive
+            );
+
+        if (!updated)
+        {
+            ModelState.AddModelError(
+                string.Empty,
+                "The account could not be updated. No changes were saved."
+            );
+
+            return View(model);
+        }
 
         TempData["Success"] =
             $"{model.FullName}'s account was updated successfully.";
@@ -352,6 +353,125 @@ public class AdminController : Controller
         );
     }
 
+    [HttpGet]
+    public async Task<IActionResult> ResetPassword(
+        int id)
+    {
+        var user =
+            await _userService.GetByIdAsync(id);
+
+        if (user == null)
+        {
+            return NotFound();
+        }
+
+        if (await _userService.IsInRoleAsync(user, UserRole.Admin))
+        {
+            TempData["Error"] =
+                "Administrators change their own password from the Change password page.";
+
+            return RedirectToAction(nameof(Index));
+        }
+
+        return View(
+            new AdminResetPasswordViewModel
+            {
+                Id = user.Id,
+                FullName = user.FullName,
+                Email = user.Email ?? string.Empty
+            });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPassword(
+        AdminResetPasswordViewModel model)
+    {
+        var user =
+            await _userService.GetByIdAsync(model.Id);
+
+        if (user == null)
+        {
+            return NotFound();
+        }
+
+        // Re-read from the database rather than trusting hidden fields.
+        model.FullName = user.FullName;
+        model.Email = user.Email ?? string.Empty;
+
+        if (await _userService.IsInRoleAsync(user, UserRole.Admin))
+        {
+            return RedirectToAction(nameof(Index));
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        var result =
+            await _userService.ResetPasswordAsync(
+                model.Id,
+                model.NewPassword);
+
+        if (!result.Succeeded)
+        {
+            foreach (var error in result.Errors)
+            {
+                ModelState.AddModelError(
+                    string.Empty,
+                    error.Description);
+            }
+
+            return View(model);
+        }
+
+        TempData["Success"] =
+            $"{user.FullName}'s password was reset. They have been signed out and must use the new password.";
+
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpGet]
+    public IActionResult ResetStudentPassword()
+    {
+        return View(
+            new AdminResetStudentPasswordViewModel());
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetStudentPassword(
+        AdminResetStudentPasswordViewModel model)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        var student =
+            await _studentService.GetByStudentIdAsync(
+                model.StudentId.Trim());
+
+        if (student == null)
+        {
+            ModelState.AddModelError(
+                nameof(model.StudentId),
+                "No student has this ID.");
+
+            return View(model);
+        }
+
+        await _studentService.SetPasswordAsync(
+            student.StudentId,
+            model.NewPassword);
+
+        TempData["Success"] =
+            $"The password for {student.FullName} ({student.StudentId}) was reset.";
+
+        return RedirectToAction(nameof(Index));
+    }
+
     private void ValidateUserFields(
         UserRole role,
         string? hall,
@@ -369,7 +489,7 @@ public class AdminController : Controller
                     "Please select a hall."
                 );
             }
-            else if (!Halls.Contains(hall))
+            else if (!KnustHalls.IsValid(hall))
             {
                 ModelState.AddModelError(
                     nameof(AdminCreateUserViewModel.Hall),

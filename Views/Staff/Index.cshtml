@@ -14,6 +14,14 @@
         ?? new List<Complaint>();
 
     bool isMaintenance = ViewBag.IsMaintenance;
+
+    var repeatIds =
+        ViewBag.RepeatIds as HashSet<int>
+        ?? new HashSet<int>();
+
+    var hotspots =
+        ViewBag.Hotspots as List<KnustHallMaintenance.Services.RepeatHotspot>
+        ?? new List<KnustHallMaintenance.Services.RepeatHotspot>();
 }
 
 <div class="page-header d-flex justify-content-between align-items-end flex-wrap gap-3">
@@ -196,7 +204,7 @@
                                         </div>
 
                                         <div class="small text-muted">
-                                            Room @complaint.RoomNumber
+                                            @LocationHelper.Display(complaint.RoomNumber)
                                         </div>
                                     </td>
 
@@ -298,7 +306,7 @@
                                         </div>
 
                                         <div class="small text-muted">
-                                            Room @complaint.RoomNumber
+                                            @LocationHelper.Display(complaint.RoomNumber)
                                         </div>
                                     </td>
 
@@ -371,6 +379,56 @@ else if (!isMaintenance)
                 </div>
             </div>
 
+        </div>
+
+    </div>
+}
+
+@if (hotspots.Any())
+{
+    <div class="card-soft p-4 mb-4">
+
+        <div class="d-flex align-items-center gap-2 mb-1">
+            <span class="repeat-alert-icon" aria-hidden="true">↻</span>
+            <div class="section-title mb-0">
+                Repeat problems in your hall
+            </div>
+        </div>
+
+        <div class="small text-muted mb-3">
+            Places with @KnustHallMaintenance.Services.RepeatIssueService.Threshold or more reports
+            of the same kind in the last @KnustHallMaintenance.Services.RepeatIssueService.Window.Days days.
+            These likely need a permanent fix.
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 tabular">
+                <thead>
+                    <tr>
+                        <th>Location</th>
+                        <th>Problem</th>
+                        <th class="text-end">Reports</th>
+                        <th class="text-end">Still open</th>
+                        <th>Last reported</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var h in hotspots)
+                    {
+                        <tr>
+                            <td>
+                                <a asp-action="Details" asp-route-id="@h.LatestComplaintId">
+                                    @LocationHelper.Display(h.Location)
+                                </a>
+                            </td>
+                            <td>@h.Category</td>
+                            <td class="text-end fw-semibold">@h.ReportCount</td>
+                            <td class="text-end">@h.OpenCount</td>
+                            <td>@h.LastReported.ToString("dd MMM yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
         </div>
 
     </div>
@@ -523,6 +581,16 @@ else if (!isMaintenance)
 
                             <td>
                                 @complaint.Category
+
+                                @if (repeatIds.Contains(complaint.Id))
+                                {
+                                    <div>
+                                        <span class="repeat-badge"
+                                              title="Reported @KnustHallMaintenance.Services.RepeatIssueService.Threshold+ times here in @KnustHallMaintenance.Services.RepeatIssueService.Window.Days days">
+                                            <span aria-hidden="true">↻</span> Repeat
+                                        </span>
+                                    </div>
+                                }
                             </td>
 
                             <td>
@@ -532,7 +600,7 @@ else if (!isMaintenance)
                                 </div>
 
                                 <div class="small text-muted">
-                                    Room @complaint.RoomNumber
+                                    @LocationHelper.Display(complaint.RoomNumber)
                                 </div>
 
                             </td>

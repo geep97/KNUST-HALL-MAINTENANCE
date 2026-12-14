@@ -35,6 +35,19 @@
 
             @Html.AntiForgeryToken()
 
+            <input type="hidden"
+                   name="ReturnUrl"
+                   value="@Model.ReturnUrl" />
+
+            @if (Model.ReturnUrl?.StartsWith("/r/") == true ||
+                 Model.ReturnUrl?.Contains("location=") == true)
+            {
+                <div class="alert alert-success small">
+                    Sign in with your student ID to report the problem at
+                    the location you scanned.
+                </div>
+            }
+
 
             <!-- EMAIL OR STUDENT ID -->
 

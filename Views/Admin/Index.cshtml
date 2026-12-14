@@ -36,13 +36,25 @@
         </div>
     </div>
 
-    <a asp-controller="Admin"
-       asp-action="CreateUser"
-       class="btn btn-knust">
+    <div class="d-flex gap-2 flex-wrap">
 
-        + Add User
+        <a asp-controller="Admin"
+           asp-action="ResetStudentPassword"
+           class="btn btn-outline-secondary">
 
-    </a>
+            Reset Student Password
+
+        </a>
+
+        <a asp-controller="Admin"
+           asp-action="CreateUser"
+           class="btn btn-knust">
+
+            + Add User
+
+        </a>
+
+    </div>
 
 </div>
 
@@ -235,6 +247,15 @@
 
                                     @if (item.Role != UserRole.Admin)
                                     {
+                                        <a asp-controller="Admin"
+                                           asp-action="ResetPassword"
+                                           asp-route-id="@user.Id"
+                                           class="btn btn-sm btn-outline-secondary">
+
+                                            Reset password
+
+                                        </a>
+
                                         <form asp-controller="Admin"
                                               asp-action="ToggleActive"
                                               method="post"

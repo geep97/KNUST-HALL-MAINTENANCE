@@ -19,5 +19,14 @@ public class ComplaintCreateViewModel
 
     public string? RoomNumber { get; set; }
 
+    /// <summary>
+    /// Set when the student arrived by scanning a QR code. Only the code is
+    /// posted back; the hall and location are looked up again on submit, so
+    /// they can't be edited in the browser.
+    /// </summary>
+    public string? LocationCode { get; set; }
+
+    public bool IsFromQr => !string.IsNullOrEmpty(LocationCode);
+
     public List<IFormFile> Photos { get; set; } = new();
 }
