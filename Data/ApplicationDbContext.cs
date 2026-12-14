@@ -26,6 +26,9 @@ public class ApplicationDbContext
     public DbSet<ComplaintPhoto> ComplaintPhotos
         => Set<ComplaintPhoto>();
 
+    public DbSet<ReportLocation> ReportLocations
+        => Set<ReportLocation>();
+
     protected override void OnModelCreating(
         ModelBuilder modelBuilder)
     {
@@ -73,6 +76,18 @@ public class ApplicationDbContext
             .HasForeignKey(u => u.UpdatedById)
             .OnDelete(DeleteBehavior.Restrict);
 
+        modelBuilder.Entity<ComplaintUpdate>()
+            .HasOne(u => u.StudentAuthor)
+            .WithMany()
+            .HasForeignKey(u => u.StudentAuthorId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ComplaintUpdate>()
+            .ToTable(t => t.HasCheckConstraint(
+                "CK_ComplaintUpdates_SingleAuthor",
+                "([UpdatedById] IS NOT NULL AND [StudentAuthorId] IS NULL) OR " +
+                "([UpdatedById] IS NULL AND [StudentAuthorId] IS NOT NULL)"));
+
         modelBuilder.Entity<Complaint>()
             .HasIndex(c => new { c.StudentId, c.DateCreated });
 
@@ -84,5 +99,21 @@ public class ApplicationDbContext
 
         modelBuilder.Entity<ComplaintUpdate>()
             .HasIndex(u => new { u.ComplaintId, u.Timestamp });
+
+        modelBuilder.Entity<ReportLocation>()
+            .HasIndex(l => l.Code)
+            .IsUnique();
+
+        modelBuilder.Entity<ReportLocation>()
+            .HasIndex(l => new { l.Hall, l.Name })
+            .IsUnique();
+
+        // Repeat-problem detection groups by place and category.
+        modelBuilder.Entity<Complaint>()
+            .Property(c => c.RoomNumber)
+            .HasMaxLength(100);
+
+        modelBuilder.Entity<Complaint>()
+            .HasIndex(c => new { c.Hall, c.RoomNumber, c.Category, c.DateCreated });
     }
 }

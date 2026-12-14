@@ -1,0 +1,418 @@
+@model InsightsViewModel
+
+@using KnustHallMaintenance.Services
+
+@{
+    ViewData["Title"] = "Insights";
+
+    string FormatHours(double? hours)
+    {
+        if (!hours.HasValue) return "–";
+        return hours.Value < 48
+            ? $"{hours.Value:0.#} h"
+            : $"{hours.Value / 24:0.#} days";
+    }
+
+    string PeriodLink(int? days) => days.HasValue ? days.Value.ToString() : "0";
+
+    string PeriodName(int? days) => days switch
+    {
+        30 => "Last 30 days",
+        90 => "Last 90 days",
+        365 => "Last 12 months",
+        _ => "All time"
+    };
+
+    // Trend chart axis: a clean top value (1, 2, 5 x 10^n) and four ticks.
+    var trendMax = Model.Trend.Count == 0 ? 0 : Model.Trend.Max(t => t.Value);
+    // Tick step rounded up to 1, 2 or 5 x 10^n; the axis is four steps tall.
+    int NiceStep(double rawStep)
+    {
+        if (rawStep <= 1) return 1;
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(rawStep)));
+        var fraction = rawStep / magnitude;
+        var nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
+        return (int)(nice * magnitude);
+    }
+    var axisMax = NiceStep(trendMax / 4.0) * 4;
+    var ticks = Enumerable.Range(0, 5).Select(i => axisMax * i / 4).ToList();
+
+    // Label the trend selectively: the peak and the latest bucket only.
+    var peakIndex = Model.Trend.FindLastIndex(t => t.Value == trendMax && trendMax > 0);
+    var lastIndex = Model.Trend.Count - 1;
+
+    // Thin the x labels so they never collide.
+    var labelEvery = Model.Trend.Count <= 13 ? 1 : (int)Math.Ceiling(Model.Trend.Count / 12.0);
+}
+
+<div class="viz-root">
+
+    <div class="page-header">
+
+        <div class="eyebrow">
+            Administration
+        </div>
+
+        <h2>
+            Maintenance Insights
+        </h2>
+
+        <p>
+            How quickly requests are fixed, where they come from, and which
+            places keep breaking.
+        </p>
+
+    </div>
+
+    @* One filter row; it scopes every figure below except those marked "now". *@
+    <nav class="viz-filters" aria-label="Reporting period">
+        @foreach (var days in InsightsService.Periods)
+        {
+            <a asp-action="Index"
+               asp-route-days="@PeriodLink(days)"
+               class="@(Model.Days == days ? "active" : "")"
+               aria-current="@(Model.Days == days ? "page" : null)">
+                @PeriodName(days)
+            </a>
+        }
+    </nav>
+
+    <div class="row g-4 mb-4">
+
+        <div class="col-lg-4">
+
+            <div class="card-soft p-4 h-100">
+
+                <div class="viz-stat-label mb-2">
+                    Resolved on time · @PeriodName(Model.Days).ToLowerInvariant()
+                </div>
+
+                <div class="viz-hero-value">
+                    @(Model.OnTimeRate.HasValue ? Model.OnTimeRate.Value.ToString("P0") : "–")
+                </div>
+
+                <div class="viz-stat-note mt-2">
+                    @if (Model.ResolvedWithDeadline == 0)
+                    {
+                        <text>No resolved requests with a deadline in this period yet.</text>
+                    }
+                    else
+                    {
+                        <text>@Model.ResolvedOnTime of @Model.ResolvedWithDeadline resolved requests met their deadline.</text>
+                    }
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="col-lg-8">
+
+            <div class="row g-3 h-100">
+
+                <div class="col-sm-4">
+                    <div class="card-soft p-3 h-100">
+                        <div class="viz-stat-label">Requests reported</div>
+                        <div class="viz-stat-value">@Model.Reported.ToString("N0")</div>
+                        <div class="viz-stat-note">@PeriodName(Model.Days)</div>
+                    </div>
+                </div>
+
+                <div class="col-sm-4">
+                    <div class="card-soft p-3 h-100">
+                        <div class="viz-stat-label">Resolved</div>
+                        <div class="viz-stat-value">@Model.Resolved.ToString("N0")</div>
+                        <div class="viz-stat-note">of those reported</div>
+                    </div>
+                </div>
+
+                <div class="col-sm-4">
+                    <div class="card-soft p-3 h-100">
+                        <div class="viz-stat-label">Average time to fix</div>
+                        <div class="viz-stat-value">@FormatHours(Model.AverageFixHours)</div>
+                        <div class="viz-stat-note">report to resolution</div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6">
+                    <div class="card-soft p-3 h-100">
+                        <div class="viz-stat-label">Open now</div>
+                        <div class="viz-stat-value">@Model.OpenNow.ToString("N0")</div>
+                        <div class="viz-stat-note">all halls, any age</div>
+                    </div>
+                </div>
+
+                <div class="col-sm-6">
+                    <div class="card-soft p-3 h-100">
+                        <div class="viz-stat-label">Overdue now</div>
+                        <div class="viz-stat-value">
+                            @if (Model.OverdueNow > 0)
+                            {
+                                <span class="viz-status-critical" aria-hidden="true">⚠</span>
+                            }
+                            @Model.OverdueNow.ToString("N0")
+                        </div>
+                        <div class="viz-stat-note">
+                            @(Model.OverdueNow > 0 ? "Past their deadline and still open" : "Nothing past its deadline")
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <div class="row g-4 mb-4">
+
+        <div class="col-lg-6">
+            <div class="card-soft p-4 h-100">
+                <div class="viz-chart-title">Requests by hall</div>
+                <div class="viz-chart-subtitle">@PeriodName(Model.Days)</div>
+                <partial name="_HBarChart" model="Model.ByHall"
+                         view-data='new ViewDataDictionary(ViewData) { ["Caption"] = "Requests by hall" }' />
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card-soft p-4 h-100">
+                <div class="viz-chart-title">Requests by problem type</div>
+                <div class="viz-chart-subtitle">@PeriodName(Model.Days)</div>
+                <partial name="_HBarChart" model="Model.ByCategory"
+                         view-data='new ViewDataDictionary(ViewData) { ["Caption"] = "Requests by problem type" }' />
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card-soft p-4 mb-4">
+
+        <div class="viz-chart-title">Requests reported per @Model.TrendUnit</div>
+        <div class="viz-chart-subtitle">@PeriodName(Model.Days) · peak and latest values labelled, hover for the rest</div>
+
+        <div class="col-chart">
+
+            <div class="col-yaxis" aria-hidden="true">
+                @foreach (var tick in ticks)
+                {
+                    <span style="bottom:@((double)tick / axisMax * 100)%">@tick</span>
+                }
+            </div>
+
+            <div class="col-plot" role="list" aria-label="Requests reported per @Model.TrendUnit">
+
+                @foreach (var tick in ticks.Skip(1))
+                {
+                    <div class="col-grid" style="bottom:@((double)tick / axisMax * 100)%"></div>
+                }
+
+                @for (var i = 0; i < Model.Trend.Count; i++)
+                {
+                    var point = Model.Trend[i];
+                    var height = (double)point.Value / axisMax * 100;
+
+                    <div class="col"
+                         role="listitem"
+                         tabindex="0"
+                         aria-label="@point.Detail: @point.Value requests"
+                         data-tip-value="@point.Value requests"
+                         data-tip-label="@point.Detail">
+
+                        @if ((i == peakIndex || i == lastIndex) && point.Value > 0)
+                        {
+                            <span class="col-cap">@point.Value</span>
+                        }
+
+                        <div class="col-bar"
+                             style="height:@height.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                    </div>
+                }
+
+            </div>
+
+            <div class="col-labels" aria-hidden="true">
+                @for (var i = 0; i < Model.Trend.Count; i++)
+                {
+                    <span>@(i % labelEvery == 0 || i == lastIndex ? Model.Trend[i].Label : "")</span>
+                }
+            </div>
+
+        </div>
+
+        <details class="viz-table-toggle">
+            <summary>View as table</summary>
+            <table class="table table-sm tabular mt-2 mb-0">
+                <thead>
+                    <tr>
+                        <th>@(Model.TrendUnit == "week" ? "Week" : "Month")</th>
+                        <th class="text-end">Requests</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var point in Model.Trend)
+                    {
+                        <tr>
+                            <td>@point.Detail</td>
+                            <td class="text-end">@point.Value</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </details>
+
+    </div>
+
+    <div class="row g-4 mb-4">
+
+        <div class="col-xl-7">
+
+            <div class="card-soft p-4 h-100">
+
+                <div class="viz-chart-title">Technicians</div>
+                <div class="viz-chart-subtitle">
+                    Requests reported in the period, credited to whoever they are assigned to now
+                </div>
+
+                @if (!Model.Technicians.Any())
+                {
+                    <p class="text-muted mb-0">No maintenance technicians yet.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle tabular mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Technician</th>
+                                    <th class="text-end">Assigned</th>
+                                    <th class="text-end">Resolved</th>
+                                    <th class="text-end">Open</th>
+                                    <th class="text-end">Avg fix</th>
+                                    <th class="text-end">On time</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var t in Model.Technicians)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold">@t.Name</div>
+                                            <div class="small text-muted">@t.Hall</div>
+                                        </td>
+                                        <td class="text-end">@t.Assigned</td>
+                                        <td class="text-end">@t.Resolved</td>
+                                        <td class="text-end">@t.Open</td>
+                                        <td class="text-end">@FormatHours(t.AverageFixHours)</td>
+                                        <td class="text-end">
+                                            @(t.OnTimeRate.HasValue ? t.OnTimeRate.Value.ToString("P0") : "–")
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="viz-stat-note mt-2">
+                        Avg fix is measured from assignment to resolution.
+                    </div>
+                }
+
+            </div>
+
+        </div>
+
+        <div class="col-xl-5">
+
+            <div class="card-soft p-4 h-100">
+
+                <div class="d-flex align-items-center gap-2">
+                    <span class="repeat-alert-icon" aria-hidden="true">↻</span>
+                    <div class="viz-chart-title">Repeat problems now</div>
+                </div>
+
+                <div class="viz-chart-subtitle">
+                    @RepeatIssueService.Threshold+ reports of one kind at one place in the last
+                    @RepeatIssueService.Window.Days days, all halls
+                </div>
+
+                @if (!Model.Hotspots.Any())
+                {
+                    <p class="text-muted mb-0">No repeat problems right now.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle tabular mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Place</th>
+                                    <th>Problem</th>
+                                    <th class="text-end">Reports</th>
+                                    <th class="text-end">Open</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var h in Model.Hotspots)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold">@LocationHelper.Display(h.Location)</div>
+                                            <div class="small text-muted">@h.Hall</div>
+                                        </td>
+                                        <td>@h.Category</td>
+                                        <td class="text-end fw-semibold">@h.ReportCount</td>
+                                        <td class="text-end">@h.OpenCount</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <div class="viz-tooltip" id="vizTooltip" role="presentation">
+        <strong></strong>
+        <span></span>
+    </div>
+
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            // One tooltip for every mark. Text goes in via textContent only.
+            const tip = document.getElementById("vizTooltip");
+            const value = tip.querySelector("strong");
+            const label = tip.querySelector("span");
+
+            function show(el, x, y) {
+                value.textContent = el.dataset.tipValue || "";
+                label.textContent = el.dataset.tipLabel || "";
+                tip.style.display = "block";
+
+                const box = tip.getBoundingClientRect();
+                const left = Math.min(x + 14, window.innerWidth - box.width - 8);
+                const top = Math.max(8, y - box.height - 10);
+                tip.style.left = left + "px";
+                tip.style.top = top + "px";
+            }
+
+            function hide() { tip.style.display = "none"; }
+
+            document.querySelectorAll("[data-tip-value]").forEach(el => {
+                el.addEventListener("pointermove", e => show(el, e.clientX, e.clientY));
+                el.addEventListener("pointerleave", hide);
+                el.addEventListener("focus", () => {
+                    const r = el.getBoundingClientRect();
+                    show(el, r.left + r.width / 2, r.top);
+                });
+                el.addEventListener("blur", hide);
+            });
+        })();
+    </script>
+}

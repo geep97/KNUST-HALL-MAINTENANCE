@@ -537,3 +537,350 @@ textarea.form-control {
     background: var(--warning-soft);
     color: var(--warning);
 }
+
+
+/* =========================================================
+   QR REPORTING, PHOTO PROOF, REPEAT PROBLEMS
+   ========================================================= */
+
+.qr-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.85rem 1rem;
+    border-radius: 10px;
+    background: var(--knust-green-soft);
+    border: 1px solid rgba(0, 107, 63, 0.18);
+}
+
+.qr-banner-icon {
+    font-size: 1.4rem;
+    color: var(--knust-green);
+    line-height: 1;
+}
+
+.photo-tile {
+    height: 220px;
+    object-fit: cover;
+}
+
+.photo-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 220px;
+    padding: 1rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--muted);
+    border: 1px dashed var(--border-dark);
+    border-radius: 6px;
+}
+
+.before-after-tag {
+    display: inline-block;
+    margin-bottom: 0.4rem;
+    padding: 0.1rem 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    color: var(--ink);
+    background: #ececea;
+}
+
+.before-after-tag-after {
+    color: #fff;
+    background: var(--knust-green);
+}
+
+.repeat-alert {
+    padding: 1rem 1.1rem;
+    border-radius: 10px;
+    background: var(--warning-soft);
+    border: 1px solid rgba(138, 100, 17, 0.25);
+    color: var(--ink);
+}
+
+.repeat-alert-icon {
+    font-size: 1.35rem;
+    line-height: 1;
+    color: var(--warning);
+}
+
+.repeat-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border-radius: 999px;
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.tabular td,
+.tabular th,
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* =========================================================
+   INSIGHTS DASHBOARD
+   Single-series charts in KNUST green (validated: contrast and
+   lightness band pass on the white chart surface).
+   ========================================================= */
+
+.viz-root {
+    --viz-surface: #ffffff;
+    --viz-series: #006b3f;
+    --viz-series-hover: #00895a;
+    --viz-text: #191919;
+    --viz-text-2: #666666;
+    --viz-grid: #e7e7e7;
+    --viz-axis: #c2c2c2;
+    --viz-critical: #dc3c3d;
+    --viz-good: #006c10;
+}
+
+.viz-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 1.5rem;
+}
+
+.viz-filters a {
+    padding: 0.35rem 0.85rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--viz-text-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: #fff;
+}
+
+.viz-filters a:hover {
+    background: #f1f1ef;
+}
+
+.viz-filters a.active {
+    color: #fff;
+    background: var(--knust-green);
+    border-color: var(--knust-green);
+}
+
+.viz-hero-value {
+    font-size: 3.5rem;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--viz-text);
+}
+
+.viz-stat-label {
+    font-size: 0.8rem;
+    color: var(--viz-text-2);
+}
+
+.viz-stat-value {
+    font-size: 1.75rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--viz-text);
+}
+
+.viz-stat-note {
+    font-size: 0.78rem;
+    color: var(--viz-text-2);
+}
+
+.viz-status-critical {
+    color: var(--viz-critical);
+}
+
+.viz-chart-title {
+    font-weight: 600;
+    color: var(--viz-text);
+}
+
+.viz-chart-subtitle {
+    font-size: 0.8rem;
+    color: var(--viz-text-2);
+    margin-bottom: 1rem;
+}
+
+/* Horizontal bars: 16px thick, square at the baseline, 4px rounded tip,
+   value at the tip. */
+.hbar-row {
+    display: grid;
+    grid-template-columns: minmax(7rem, 11rem) 1fr;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 4px 0;
+    border-radius: 4px;
+    outline: none;
+    cursor: default;
+}
+
+.hbar-row:hover .hbar-bar,
+.hbar-row:focus-visible .hbar-bar {
+    background: var(--viz-series-hover);
+}
+
+.hbar-row:focus-visible {
+    box-shadow: 0 0 0 2px var(--knust-green);
+}
+
+.hbar-label {
+    font-size: 0.85rem;
+    color: var(--viz-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.hbar-track {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+    border-left: 1px solid var(--viz-axis);
+}
+
+.hbar-bar {
+    height: 16px;
+    width: calc((100% - 3rem) * var(--pct));
+    border-radius: 0 4px 4px 0;
+    background: var(--viz-series);
+}
+
+.hbar-value {
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--viz-text);
+}
+
+/* Column chart for the trend. */
+.col-chart {
+    display: grid;
+    grid-template-columns: 2.25rem 1fr;
+    column-gap: 0.5rem;
+}
+
+.col-yaxis {
+    position: relative;
+    height: 180px;
+}
+
+.col-yaxis span {
+    position: absolute;
+    right: 0;
+    transform: translateY(50%);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--viz-text-2);
+}
+
+.col-plot {
+    position: relative;
+    height: 180px;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    border-bottom: 1px solid var(--viz-axis);
+}
+
+.col-grid {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--viz-grid);
+    pointer-events: none;
+}
+
+.col {
+    position: relative;
+    flex: 1 1 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    outline: none;
+    border-radius: 4px;
+}
+
+.col:hover,
+.col:focus-visible {
+    background: rgba(0, 107, 63, 0.06);
+}
+
+.col-bar {
+    width: min(24px, 70%);
+    border-radius: 4px 4px 0 0;
+    background: var(--viz-series);
+}
+
+.col:hover .col-bar,
+.col:focus-visible .col-bar {
+    background: var(--viz-series-hover);
+}
+
+.col-cap {
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--viz-text);
+    margin-bottom: 2px;
+}
+
+.col-labels {
+    grid-column: 2;
+    display: flex;
+    gap: 2px;
+    margin-top: 0.35rem;
+}
+
+.col-labels span {
+    flex: 1 1 0;
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--viz-text-2);
+    white-space: nowrap;
+    overflow: visible;
+}
+
+.viz-table-toggle summary {
+    font-size: 0.8rem;
+    color: var(--viz-text-2);
+    cursor: pointer;
+    margin-top: 0.75rem;
+}
+
+.viz-tooltip {
+    position: fixed;
+    z-index: 1080;
+    pointer-events: none;
+    padding: 0.4rem 0.6rem;
+    border-radius: 6px;
+    background: #fff;
+    border: 1px solid rgba(11, 11, 11, 0.12);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    font-size: 0.8rem;
+    color: var(--viz-text);
+    display: none;
+}
+
+.viz-tooltip strong {
+    display: block;
+    font-size: 0.95rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.viz-tooltip span {
+    color: var(--viz-text-2);
+}

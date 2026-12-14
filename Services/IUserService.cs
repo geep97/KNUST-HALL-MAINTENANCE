@@ -1,4 +1,5 @@
 using KnustHallMaintenance.Models;
+using Microsoft.AspNetCore.Identity;
 
 namespace KnustHallMaintenance.Services;
 
@@ -11,6 +12,9 @@ public interface IUserService
         int id);
 
     Task<List<ApplicationUser>> GetAllAsync();
+
+    /// <summary>Each user's highest role, keyed by user id.</summary>
+    Task<Dictionary<int, UserRole>> GetPrimaryRolesAsync();
 
     Task<List<ApplicationUser>> GetMaintenanceStaffAsync(
         string hall);
@@ -35,6 +39,14 @@ public interface IUserService
     Task<bool> SetActiveAsync(
         int id,
         bool isActive);
+
+    /// <summary>
+    /// Admin reset: sets a new password, clears any lockout, and signs the
+    /// user out of existing sessions.
+    /// </summary>
+    Task<IdentityResult> ResetPasswordAsync(
+        int id,
+        string newPassword);
 
     Task<bool> DeleteAsync(
         int id);

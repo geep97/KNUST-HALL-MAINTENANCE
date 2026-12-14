@@ -40,6 +40,42 @@ public class UserService : IUserService
             .ToListAsync();
     }
 
+    public async Task<Dictionary<int, UserRole>> GetPrimaryRolesAsync()
+    {
+        var rows = await (
+                from userRole in _context.UserRoles
+                join role in _context.Roles
+                    on userRole.RoleId equals role.Id
+                select new { userRole.UserId, role.Name })
+            .ToListAsync();
+
+        var result = new Dictionary<int, UserRole>();
+
+        foreach (var row in rows)
+        {
+            if (!Enum.TryParse<UserRole>(row.Name, out var role))
+            {
+                continue;
+            }
+
+            // Admin outranks Maintenance, which outranks HallStaff.
+            if (!result.TryGetValue(row.UserId, out var existing) ||
+                Rank(role) > Rank(existing))
+            {
+                result[row.UserId] = role;
+            }
+        }
+
+        return result;
+
+        static int Rank(UserRole role) => role switch
+        {
+            UserRole.Admin => 3,
+            UserRole.Maintenance => 2,
+            _ => 1
+        };
+    }
+
     public async Task<List<ApplicationUser>> GetMaintenanceStaffAsync(
         string hall)
     {
@@ -48,8 +84,11 @@ public class UserService : IUserService
             return new List<ApplicationUser>();
         }
 
-        var maintenanceRoleId =
-            (int)UserRole.Maintenance;
+        // Match the role by name: role ids depend on insert order in the
+        // database and must not be assumed to equal the enum values.
+        var maintenanceRoleName =
+            _userManager.NormalizeName(
+                UserRole.Maintenance.ToString());
 
         return await _context.Users
             .Where(u =>
@@ -58,7 +97,9 @@ public class UserService : IUserService
                 u.MaintenanceSpecialization != null &&
                 _context.UserRoles.Any(ur =>
                     ur.UserId == u.Id &&
-                    ur.RoleId == maintenanceRoleId))
+                    _context.Roles.Any(r =>
+                        r.Id == ur.RoleId &&
+                        r.NormalizedName == maintenanceRoleName)))
             .OrderBy(u => u.MaintenanceSpecialization)
             .ThenBy(u => u.FullName)
             .ToListAsync();
@@ -92,12 +133,8 @@ public class UserService : IUserService
 
         if (!result.Succeeded)
         {
-            var errors = string.Join(
-                ", ",
-                result.Errors.Select(
-                    e => e.Description));
-
-            throw new InvalidOperationException(errors);
+            throw new InvalidOperationException(
+                DescribeErrors(result));
         }
 
         var roleResult =
@@ -109,12 +146,8 @@ public class UserService : IUserService
         {
             await _userManager.DeleteAsync(user);
 
-            var errors = string.Join(
-                ", ",
-                roleResult.Errors.Select(
-                    e => e.Description));
-
-            throw new InvalidOperationException(errors);
+            throw new InvalidOperationException(
+                DescribeErrors(roleResult));
         }
 
         return user;
@@ -138,11 +171,20 @@ public class UserService : IUserService
             return false;
         }
 
+        // UserManager saves after each call below; one transaction makes the
+        // edit all-or-nothing so a failure can't leave the user without a role.
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
+
         var currentRoles =
             await _userManager.GetRolesAsync(user);
 
-        var currentRole =
-            currentRoles.FirstOrDefault();
+        var wasMaintenance =
+            currentRoles.Contains(UserRole.Maintenance.ToString());
+
+        var roleChanged =
+            currentRoles.Count != 1 ||
+            currentRoles[0] != role.ToString();
 
         var hallChanged =
             !string.Equals(
@@ -150,75 +192,70 @@ public class UserService : IUserService
                 hall,
                 StringComparison.OrdinalIgnoreCase);
 
-        if (
-            hallChanged &&
-            currentRole == UserRole.Maintenance.ToString())
-        {
-            var assignedComplaints =
-                await _context.Complaints
-                    .Where(c =>
-                        c.AssignedToId == user.Id &&
-                        c.Status != ComplaintStatus.Resolved)
-                    .ToListAsync();
+        var emailChanged =
+            !string.Equals(
+                user.Email,
+                email.Trim(),
+                StringComparison.OrdinalIgnoreCase);
 
-            foreach (var complaint in assignedComplaints)
-            {
-                complaint.AssignedToId = null;
-            }
+        var activeChanged =
+            user.IsActive != isActive;
+
+        if (wasMaintenance &&
+            (roleChanged || hallChanged || !isActive))
+        {
+            await ReleaseOpenAssignmentsAsync(user.Id);
         }
 
-        user.FullName =
-            fullName.Trim();
-
-        user.Email =
-            email.Trim();
-
-        user.UserName =
-            email.Trim();
-
-        user.Hall =
-            hall;
-
-        user.IsActive =
-            isActive;
-
+        user.FullName = fullName.Trim();
+        user.Email = email.Trim();
+        user.UserName = email.Trim();
+        user.Hall = hall;
+        user.IsActive = isActive;
         user.MaintenanceSpecialization =
             role == UserRole.Maintenance
                 ? maintenanceSpecialization
                 : null;
 
+        // Rotating the security stamp signs the user out of existing sessions,
+        // so stale Hall/role claims in their cookie stop being honoured.
         var updateResult =
-            await _userManager.UpdateAsync(user);
+            roleChanged || hallChanged || emailChanged || activeChanged
+                ? await _userManager.UpdateSecurityStampAsync(user)
+                : await _userManager.UpdateAsync(user);
 
         if (!updateResult.Succeeded)
         {
             return false;
         }
 
-        if (currentRoles.Count > 0)
+        if (roleChanged)
         {
-            var removeResult =
-                await _userManager.RemoveFromRolesAsync(
-                    user,
-                    currentRoles);
+            if (currentRoles.Count > 0)
+            {
+                var removeResult =
+                    await _userManager.RemoveFromRolesAsync(
+                        user,
+                        currentRoles);
 
-            if (!removeResult.Succeeded)
+                if (!removeResult.Succeeded)
+                {
+                    return false;
+                }
+            }
+
+            var addRoleResult =
+                await _userManager.AddToRoleAsync(
+                    user,
+                    role.ToString());
+
+            if (!addRoleResult.Succeeded)
             {
                 return false;
             }
         }
 
-        var addRoleResult =
-            await _userManager.AddToRoleAsync(
-                user,
-                role.ToString());
-
-        if (!addRoleResult.Succeeded)
-        {
-            return false;
-        }
-
-        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         return true;
     }
@@ -236,13 +273,63 @@ public class UserService : IUserService
             return false;
         }
 
+        if (!isActive &&
+            await _userManager.IsInRoleAsync(
+                user,
+                UserRole.Maintenance.ToString()))
+        {
+            await ReleaseOpenAssignmentsAsync(user.Id);
+        }
+
         user.IsActive =
             isActive;
 
+        // Saves the user (and any released complaints) in one SaveChanges,
+        // and signs a deactivated user out of sessions already open.
         var result =
-            await _userManager.UpdateAsync(user);
+            await _userManager.UpdateSecurityStampAsync(user);
 
         return result.Succeeded;
+    }
+
+    public async Task<IdentityResult> ResetPasswordAsync(
+        int id,
+        string newPassword)
+    {
+        var user =
+            await _userManager.FindByIdAsync(
+                id.ToString());
+
+        if (user == null)
+        {
+            return IdentityResult.Failed(
+                new IdentityError
+                {
+                    Description = "The account no longer exists."
+                });
+        }
+
+        // ResetPasswordAsync runs the password validators and rotates the
+        // security stamp, which signs the user out everywhere.
+        var token =
+            await _userManager.GeneratePasswordResetTokenAsync(user);
+
+        var result =
+            await _userManager.ResetPasswordAsync(
+                user,
+                token,
+                newPassword);
+
+        if (!result.Succeeded)
+        {
+            return result;
+        }
+
+        // A forgotten password often comes with a locked-out account.
+        await _userManager.SetLockoutEndDateAsync(user, null);
+        await _userManager.ResetAccessFailedCountAsync(user);
+
+        return result;
     }
 
     public async Task<bool> DeleteAsync(
@@ -301,4 +388,38 @@ public class UserService : IUserService
             user,
             role.ToString());
     }
+
+    /// <summary>
+    /// Sends a technician's unfinished work orders back to the hall queue so
+    /// hall staff can reassign them. Changes are tracked, not saved: the
+    /// caller's next save persists them.
+    /// </summary>
+    private async Task ReleaseOpenAssignmentsAsync(
+        int maintenanceUserId)
+    {
+        var now = DateTime.Now;
+
+        var openComplaints =
+            await _context.Complaints
+                .Where(c =>
+                    c.AssignedToId == maintenanceUserId &&
+                    c.Status != ComplaintStatus.Resolved)
+                .ToListAsync();
+
+        foreach (var complaint in openComplaints)
+        {
+            complaint.AssignedToId = null;
+            complaint.Status = ComplaintStatus.Submitted;
+            complaint.AssignedAt = null;
+            complaint.StartedAt = null;
+            complaint.DueAt = null;
+            complaint.LastActivityAt = now;
+        }
+    }
+
+    private static string DescribeErrors(
+        IdentityResult result) =>
+        string.Join(
+            " ",
+            result.Errors.Select(e => e.Description));
 }

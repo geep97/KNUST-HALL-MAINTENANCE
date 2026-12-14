@@ -29,6 +29,29 @@
 
                     @Html.AntiForgeryToken()
 
+                    <input type="hidden"
+                           name="LocationCode"
+                           value="@Model.LocationCode" />
+
+                    <div asp-validation-summary="ModelOnly"
+                         class="text-danger small mb-3"></div>
+
+                    @if (Model.IsFromQr)
+                    {
+                        <div class="qr-banner mb-4">
+                            <span class="qr-banner-icon" aria-hidden="true">▣</span>
+                            <div>
+                                <div class="fw-semibold">
+                                    Reporting from a QR code
+                                </div>
+                                <div class="small text-muted">
+                                    @Model.Hall · @LocationHelper.Display(Model.RoomNumber)
+                                    · <a asp-action="Create">report for my own room instead</a>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
                     <div class="section-title mb-4">
                         Issue information
                     </div>
@@ -70,7 +93,7 @@
                                    readonly />
 
                             <div class="form-text">
-                                Your assigned hall
+                                @(Model.IsFromQr ? "From the QR code" : "Your assigned hall")
                             </div>
 
                         </div>
@@ -78,7 +101,7 @@
                         <div class="col-md-6 mb-3">
 
                             <label class="form-label">
-                                Room number
+                                @(Model.IsFromQr ? "Location" : "Room number")
                             </label>
 
                             <input type="text"
@@ -87,7 +110,7 @@
                                    readonly />
 
                             <div class="form-text">
-                                Your assigned room
+                                @(Model.IsFromQr ? "From the QR code" : "Your assigned room")
                             </div>
 
                         </div>

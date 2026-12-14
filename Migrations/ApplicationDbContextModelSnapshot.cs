@@ -158,7 +158,8 @@ namespace KnustHallMaintenance.Migrations
 
                     b.Property<string>("RoomNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("datetime2");
@@ -177,6 +178,8 @@ namespace KnustHallMaintenance.Migrations
 
                     b.HasIndex("StudentId", "DateCreated");
 
+                    b.HasIndex("Hall", "RoomNumber", "Category", "DateCreated");
+
                     b.ToTable("Complaints");
                 });
 
@@ -189,6 +192,9 @@ namespace KnustHallMaintenance.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<int>("ComplaintId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Kind")
                         .HasColumnType("int");
 
                     b.Property<string>("PhotoPath")
@@ -220,19 +226,64 @@ namespace KnustHallMaintenance.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("StudentAuthorId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("UpdatedById")
+                    b.Property<int?>("UpdatedById")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("StudentAuthorId");
 
                     b.HasIndex("UpdatedById");
 
                     b.HasIndex("ComplaintId", "Timestamp");
 
-                    b.ToTable("ComplaintUpdates");
+                    b.ToTable("ComplaintUpdates", t =>
+                        {
+                            t.HasCheckConstraint("CK_ComplaintUpdates_SingleAuthor", "([UpdatedById] IS NOT NULL AND [StudentAuthorId] IS NULL) OR ([UpdatedById] IS NULL AND [StudentAuthorId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("KnustHallMaintenance.Models.ReportLocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Hall")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("Hall", "Name")
+                        .IsUnique();
+
+                    b.ToTable("ReportLocations");
                 });
 
             modelBuilder.Entity("KnustHallMaintenance.Models.Student", b =>
@@ -474,13 +525,19 @@ namespace KnustHallMaintenance.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("KnustHallMaintenance.Models.Student", "StudentAuthor")
+                        .WithMany()
+                        .HasForeignKey("StudentAuthorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("KnustHallMaintenance.Models.ApplicationUser", "UpdatedBy")
                         .WithMany()
                         .HasForeignKey("UpdatedById")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Complaint");
+
+                    b.Navigation("StudentAuthor");
 
                     b.Navigation("UpdatedBy");
                 });

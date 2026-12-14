@@ -124,15 +124,9 @@ public static class StudentSeeder
             }
         };
 
-        var halls = new[]
-        {
-            "Independence Hall",
-            "Unity Hall",
-            "Katanga Hall",
-            "Queens Hall",
-            "Republic Hall",
-            "Africa Hall"
-        };
+        // Must be the same names staff are assigned to; otherwise these
+        // students' complaints can never be picked up by anyone.
+        var halls = KnustHalls.All;
 
         var random = new Random(20260814);
 
@@ -151,7 +145,7 @@ public static class StudentSeeder
                 programmes[random.Next(programmes.Length)];
 
             var hall =
-                halls[i % halls.Length];
+                halls[i % halls.Count];
 
             var level =
                 (random.Next(4) + 1) * 100;
